@@ -3001,23 +3001,57 @@ th.num {
 }
 
 @media (max-width: 640px) {
+  /* One row, always. The bar used to wrap as soon as the signed-in chip
+     appeared: the avatar and Sign out dropped onto a second line under the
+     wordmark, doubling the header's height on the narrowest screens. Nothing
+     here hides a control — each one is simply sized for a phone. */
   .topbar {
-    flex-wrap: wrap;
     gap: 8px;
     top: 8px;
     width: calc(100% - 16px);
     margin-top: 8px;
+    padding: 6px 8px 6px 10px;
   }
-  .nav {
-    order: 3;
-    width: 100%;
-    margin-left: 0;
+  .brand {
+    font-size: 1.08rem;
+    gap: 8px;
+  }
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+  }
+  .topbar-end {
+    gap: 6px;
   }
   .user-chip {
-    margin-left: auto;
+    gap: 6px;
+    padding: 3px;
+  }
+  .user-chip .avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 0.78rem;
+  }
+  .user-chip .small:is(button, .btn) {
+    min-height: 28px;
+    padding: 4px 9px;
+    font-size: 0.75rem;
+  }
+  .auth-actions {
+    gap: 6px;
+  }
+  .auth-actions .btn {
+    min-height: 34px;
+    padding: 7px 12px;
+    font-size: 0.82rem;
+  }
+  .nav-toggle:is(button, .btn) {
+    width: 36px;
+    height: 36px;
+    font-size: 1rem;
   }
   .page {
-    padding: 20px 16px 48px;
+    padding: 16px 14px 20px;
   }
   .site-footer nav {
     margin-left: 0;
@@ -3479,6 +3513,9 @@ th.num {
 .nav-toggle { display: none; }
 
 @media (max-width: 880px) {
+  /* The nav leaves the flow at this width, so nothing is left to push the
+     account controls across — without this they sat glued to the wordmark. */
+  .topbar-end { margin-left: auto; }
   .nav {
     position: absolute;
     top: 100%;
@@ -3831,7 +3868,12 @@ th.num {
   .footer-grid { grid-template-columns: 1fr 1fr; gap: 26px; }
 }
 @media (max-width: 560px) {
-  .footer-grid { grid-template-columns: 1fr; }
+  /* Two columns, not one. Four stacked link lists made the footer taller than
+     the page it closed; paired up, the whole thing is one thumb-flick. The
+     blurb keeps the full width because it is prose, not a list. */
+  .footer-grid { grid-template-columns: 1fr 1fr; gap: 22px 16px; }
+  .footer-about { grid-column: 1 / -1; }
+  .footer-about p { margin-top: 10px; font-size: 0.82rem; line-height: 1.55; }
   .results-row { grid-template-columns: 60px 1fr; }
   .results-row-side { grid-column: 1 / -1; justify-content: space-between; }
 }
@@ -4254,5 +4296,161 @@ th.num {
   }
   .otp-input {
     padding: 11px 0;
+  }
+}
+
+
+/* ================================================================ *
+ * Phone layout
+ *
+ * The desktop rhythm is built out of viewport-relative space — tall
+ * heroes, generous band padding, wide section margins. On a 390px
+ * screen that same rhythm turns into scrolling past emptiness to
+ * reach the next sentence, so the vertical air is re-cut here for a
+ * screen you hold. Nothing is hidden: only the gaps change.
+ * ================================================================ */
+
+@media (max-width: 640px) {
+  /* The hero reserved 76vh for two short lines and two buttons, which left
+     most of the first screen blank above the wordmark and below the buttons.
+     Let it be as tall as its contents. */
+  .landing-hero {
+    min-height: 0;
+    gap: 22px;
+    padding-block: 10px 24px;
+  }
+  .landing-pillars {
+    margin-bottom: 36px;
+  }
+
+  .section {
+    margin: 34px 0 24px;
+  }
+  .section-head {
+    margin-bottom: 18px;
+  }
+
+  /* Full-bleed bands: the padding is a percentage of the viewport, so on a
+     phone it collapsed to its clamp floor — which was still set for a laptop. */
+  .bleed {
+    padding: 32px 16px;
+  }
+  .bleed--cut {
+    padding-block: 42px;
+    clip-path: polygon(0 14px, 100% 0, 100% calc(100% - 14px), 0 100%);
+  }
+
+  .stat-strip {
+    margin-bottom: 28px;
+  }
+  .figure-strip {
+    margin: 22px 0;
+  }
+
+  .site-footer {
+    margin-top: 28px;
+    padding: 26px 16px 18px;
+  }
+  .footer-bottom {
+    margin-top: 22px;
+    padding-top: 14px;
+    gap: 8px;
+  }
+
+  /* The status pill was competing with the title for the same line, which left
+     a four-word course name broken across four lines. Give it a line. */
+  .exam-card-top {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 10px 12px;
+  }
+  .exam-card-top > .badge {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .exam-code {
+    width: 50px;
+    height: 50px;
+    border-radius: 14px;
+    font-size: 0.78rem;
+  }
+}
+
+@media (max-width: 560px) {
+  /* Four short numbers in one column is a column of mostly nothing. */
+  .figure-strip {
+    grid-template-columns: 1fr 1fr;
+    gap: 18px 16px;
+  }
+  /* Same thing on the counter strip: a two-digit number does not need the
+     whole width of a phone, and four of them stacked is half a screen. */
+  .stat-strip {
+    grid-template-columns: 1fr 1fr;
+  }
+  .stat-tile {
+    padding: 14px 14px 16px;
+  }
+  .stat-tile-value {
+    margin-top: 10px;
+    font-size: 1.9rem;
+  }
+  .stat-tile-label {
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+  }
+  .figure {
+    padding-top: 12px;
+  }
+  .figure-note {
+    font-size: 0.78rem;
+    line-height: 1.45;
+  }
+}
+
+@media (max-width: 360px) {
+  /* The narrowest phones still in use (and a folded Fold) have about 286px of
+     usable bar once the padding is off. Measured, the signed-in header needs
+     every one of these reductions to stay on a single row — below this the
+     wordmark would have to go, and a header without its name is worse than a
+     slightly smaller one. */
+  .topbar {
+    gap: 6px;
+    padding: 5px 7px 5px 9px;
+  }
+  .brand {
+    font-size: 0.92rem;
+    gap: 6px;
+  }
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+  }
+  .topbar-end {
+    gap: 5px;
+  }
+  .user-chip {
+    gap: 5px;
+    padding: 2px;
+  }
+  .user-chip .avatar {
+    width: 26px;
+    height: 26px;
+    font-size: 0.72rem;
+  }
+  .user-chip .small:is(button, .btn) {
+    min-height: 26px;
+    padding: 4px 8px;
+    font-size: 0.72rem;
+  }
+  .auth-actions .btn {
+    min-height: 30px;
+    padding: 6px 9px;
+    font-size: 0.75rem;
+  }
+  .nav-toggle:is(button, .btn) {
+    width: 32px;
+    height: 32px;
+    font-size: 0.92rem;
   }
 }
