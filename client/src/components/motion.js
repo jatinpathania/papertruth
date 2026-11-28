@@ -46,14 +46,23 @@ export const REVEAL = {
     to: { opacity: 1, x: 0 },
     transition: { duration: 0.6, ease: EASE }
   },
+  // These two end on a clip, not on no clip: inset(0 0 0 0) is still a clip
+  // rectangle, and it stays applied for the life of the element. Anything
+  // inside that reaches past the wrapper's own box therefore keeps getting
+  // cut long after the reveal has played — a full-bleed band ended up with
+  // its heading sliced off one edge and its buttons off the other.
+  //
+  // So each one only clips along the axis it actually wipes, and pushes the
+  // other axis a screen clear of the box. Browsers keep a negative inset
+  // rather than clamping it, so at rest nothing is clipped across.
   wipe: {
-    from: { opacity: 0, clipPath: 'inset(0 0 100% 0)' },
-    to: { opacity: 1, clipPath: 'inset(0 0 0% 0)' },
+    from: { opacity: 0, clipPath: 'inset(0% -100vw 100% -100vw)' },
+    to: { opacity: 1, clipPath: 'inset(0% -100vw 0% -100vw)' },
     transition: { duration: 0.6, ease: EASE }
   },
   wipeSide: {
-    from: { opacity: 0, clipPath: 'inset(0 100% 0 0)' },
-    to: { opacity: 1, clipPath: 'inset(0 0% 0 0)' },
+    from: { opacity: 0, clipPath: 'inset(-100vh 100% -100vh 0%)' },
+    to: { opacity: 1, clipPath: 'inset(-100vh 0% -100vh 0%)' },
     transition: { duration: 0.65, ease: EASE }
   },
   zoom: {
