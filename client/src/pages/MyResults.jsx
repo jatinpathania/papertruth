@@ -26,6 +26,7 @@ import {
   percentText
 } from '../components/ui.jsx';
 import { staggerContainer, staggerItem } from '../components/motion.js';
+import { downloadCsv, fileSlug, today } from '../lib/export.js';
 import ExamTabs from '../components/ExamTabs.jsx';
 
 
@@ -33,6 +34,15 @@ const STUDENT_METHOD_LABELS = {
   WEIGHTED_EM: 'Balanced (recommended)',
   MAJORITY: 'Simple majority',
   SURPRISINGLY_POPULAR: 'Popularity-aware'
+};
+
+// The badges carry glyphs that belong on a screen, not in a spreadsheet cell.
+const OUTCOME_TEXT = {
+  CORRECT: 'Matches the class',
+  INCORRECT: 'Differs from the class',
+  DISPUTED: 'Too close to call — not scored',
+  UNATTEMPTED: 'Not answered',
+  NO_CONSENSUS: 'No consensus yet'
 };
 
 export default function MyResults() {
@@ -85,6 +95,40 @@ export default function MyResults() {
     .slice(0, 3);
 
   const scored = data.correct + data.incorrect;
+
+  // Built here rather than on the server: every number below is already on
+  // this page, so exporting is a formatting job, not a round trip.
+  const exportCsv = () => {
+    const rows = [
+      ['PaperTruth — my answer sheet'],
+      ['Exam', `${data.exam.courseCode} — ${data.exam.title}`],
+      ['Subject', data.exam.subject],
+      ['Scoring method', STUDENT_METHOD_LABELS[data.method] || data.method],
+      ['Key computed from', `${data.respondentCount} sheets`],
+      ['Score', `${formatNumber(data.score, 1)} of ${formatNumber(data.scoredMax, 0)}`],
+      ['Matched the class', data.correct],
+      ['Went the other way', data.incorrect],
+      ['Too close to call', data.disputed],
+      ['Score range if the contested questions settle', `${formatNumber(data.worstCase, 1)} to ${formatNumber(data.bestCase, 1)}`],
+      ['Exported', today()],
+      [],
+      ['Question', 'Topic', 'Your answer', 'Class key', 'Outcome', 'Class agreement', 'Marks', 'Contested'],
+      ...perQuestion.map((row) => [
+        row.questionNumber,
+        row.topic,
+        row.yourAnswer ?? '',
+        row.consensusAnswer ?? '',
+        OUTCOME_TEXT[row.outcome] || row.outcome,
+        // A plain fraction, so the column can be summed or charted. The screen
+        // is the place for a percent sign.
+        row.cohortShare == null ? '' : formatNumber(row.cohortShare, 4),
+        formatNumber(row.marks, 2),
+        row.disputed ? 'yes' : 'no'
+      ])
+    ];
+    downloadCsv(`${fileSlug(data.exam.courseCode, 'my-sheet', today())}.csv`, rows);
+  };
+
   const tiles = [
     { icon: '✅', value: data.correct, label: 'Matched the class', accent: 'var(--ok)' },
     { icon: '❌', value: data.incorrect, label: 'Went the other way', accent: 'var(--danger)' },
@@ -122,13 +166,23 @@ export default function MyResults() {
           <h1>My estimated score</h1>
           <p className="lede">{data.exam.title}</p>
         </div>
-        <MethodPicker
-          value={method}
-          methods={['WEIGHTED_EM', 'MAJORITY', 'SURPRISINGLY_POPULAR']}
-          onChange={setMethod}
-          label="Scoring method"
-          labels={STUDENT_METHOD_LABELS}
-        />
+        <div className="head-tools">
+          <MethodPicker
+            value={method}
+            methods={['WEIGHTED_EM', 'MAJORITY', 'SURPRISINGLY_POPULAR']}
+            onChange={setMethod}
+            label="Scoring method"
+            labels={STUDENT_METHOD_LABELS}
+          />
+          <div className="row export-row no-print">
+            <button type="button" className="small" onClick={exportCsv}>
+              ⬇ Download CSV
+            </button>
+            <button type="button" className="small subtle" onClick={() => window.print()}>
+              🖨 Print / save as PDF
+            </button>
+          </div>
+        </div>
       </div>
 
       <motion.div initial="initial" animate="animate" variants={staggerContainer.variants}>
@@ -221,6 +275,42 @@ export default function MyResults() {
             )}
           </Card>
         </motion.div>
+
+        {/* On screen, a grid of chips is the better reading of fifty questions —
+            you scan colour, then tap the one you care about. On paper a chip is
+            meaningless and nothing is tappable, so the printed sheet gets the
+            whole thing as a table instead. */}
+        <table className="print-only question-table">
+          <caption>
+            {data.exam.courseCode} — {data.exam.title} · scored by{' '}
+            {STUDENT_METHOD_LABELS[data.method] || data.method} against {data.respondentCount}{' '}
+            sheets · {formatNumber(data.score, 1)} of {formatNumber(data.scoredMax, 0)}
+          </caption>
+          <thead>
+            <tr>
+              <th>Q</th>
+              <th>Topic</th>
+              <th>You</th>
+              <th>Class key</th>
+              <th>Outcome</th>
+              <th className="num">Agreement</th>
+              <th className="num">Marks</th>
+            </tr>
+          </thead>
+          <tbody>
+            {perQuestion.map((row) => (
+              <tr key={row.questionNumber}>
+                <td>{row.questionNumber}</td>
+                <td>{row.topic}</td>
+                <td>{row.yourAnswer || '—'}</td>
+                <td>{row.consensusAnswer || '—'}</td>
+                <td>{OUTCOME_TEXT[row.outcome] || row.outcome}</td>
+                <td className="num">{percentText(row.cohortShare, 0)}</td>
+                <td className="num">{formatNumber(row.marks, 1)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
 
       </motion.div>
 

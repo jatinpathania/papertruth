@@ -22,6 +22,8 @@ import {
   formatNumber,
   percentText
 } from '../../components/ui.jsx';
+import { METHOD_LABELS } from '../../components/charts/palette.js';
+import { downloadCsv, fileSlug, today } from '../../lib/export.js';
 
 export default function Analytics() {
   const { examId } = useParams();
@@ -72,6 +74,55 @@ export default function Analytics() {
   const methods = data.methods;
   const active = data.results[method] || data.results[methods[0]];
   const majority = data.results.MAJORITY;
+
+  // The key, with what each method made of every question beside it. The
+  // comparison columns are the point: a row where the three disagree is
+  // exactly the row an exam cell needs to look at before publishing.
+  const exportKey = () => {
+    const byMethod = Object.fromEntries(
+      Object.entries(data.results).map(([name, result]) => [
+        name,
+        new Map((result.perQuestion || []).map((row) => [row.questionNumber, row]))
+      ])
+    );
+    const others = Object.keys(data.results);
+
+    const rows = [
+      ['PaperTruth — computed answer key'],
+      ['Exam', `${data.exam.courseCode} — ${data.exam.title}`],
+      ['Subject', data.exam.subject],
+      ['Key method', METHOD_LABELS[active.method] || active.method],
+      ['Computed from', `${active.respondentCount} sheets`],
+      ['Computed at', formatDate(active.computedAt)],
+      ['Dispute threshold', data.exam.disputeThreshold],
+      ['Exported', today()],
+      ['Note', 'A contested question is one the class did not settle. It is not scored either way.'],
+      [],
+      [
+        'Question',
+        'Topic',
+        'Key',
+        'Confidence',
+        'Normalised entropy',
+        'Responses',
+        'Contested',
+        'Overturns plurality',
+        ...others.map((name) => METHOD_LABELS[name] || name)
+      ],
+      ...(active.perQuestion || []).map((row) => [
+        row.questionNumber,
+        row.topic,
+        row.consensusAnswer ?? '',
+        row.confidence == null ? '' : formatNumber(row.confidence, 4),
+        formatNumber(row.normalisedEntropy, 4),
+        row.totalResponses ?? '',
+        row.disputed ? 'yes' : 'no',
+        row.overturnsMajority ? 'yes' : 'no',
+        ...others.map((name) => byMethod[name].get(row.questionNumber)?.consensusAnswer ?? '')
+      ])
+    ];
+    downloadCsv(`${fileSlug(data.exam.courseCode, 'answer-key', today())}.csv`, rows);
+  };
   const summary = active.summary || {};
 
   return (
@@ -145,7 +196,15 @@ export default function Analytics() {
       <OverturnedTable results={data.results} onSelect={setSelected} />
 
       <div className="grid cols-2 mt-3">
-        <Card title="Full answer key" className="pad-0">
+        <Card
+          title="Full answer key"
+          className="pad-0"
+          actions={
+            <button type="button" className="small" onClick={exportKey}>
+              ⬇ Download CSV
+            </button>
+          }
+        >
           <div className="table-wrap scroll-y">
             <table>
               <thead>

@@ -1,8 +1,10 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { api } from '../api/client.js';
 import { useAsync } from '../api/useAsync.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { clearDraft, draftKey, hasContent, readDraft, savedAgo, writeDraft } from '../lib/draft.js';
 import { Badge, ErrorNote, Page, Ring, Spinner, StatusBadge } from '../components/ui.jsx';
 import { staggerContainer, staggerItem } from '../components/motion.js';
 import ExamTabs from '../components/ExamTabs.jsx';
@@ -22,12 +24,28 @@ export default function SubmitAnswers() {
   const navigate = useNavigate();
   const { data, error, loading } = useAsync(() => api.exam(examId), [examId]);
 
-  const [answers, setAnswers] = useState({});
-  const [predictions, setPredictions] = useState({});
-  const [confidences, setConfidences] = useState({});
+  const { user } = useAuth();
+  const storeKey = draftKey(user?.id, examId);
+
+  // Read the draft during the first render rather than in an effect. An effect
+  // would run after the save effect below had already seen empty state, and
+  // would have written that emptiness over the thing it was meant to restore.
+  const [restored] = useState(() => readDraft(storeKey));
+  const [answers, setAnswers] = useState(() => restored?.answers || {});
+  const [predictions, setPredictions] = useState(() => restored?.predictions || {});
+  const [confidences, setConfidences] = useState(() => restored?.confidences || {});
+  const [restoredAt] = useState(() => restored?.savedAt || null);
+  const [showDraftNotice, setShowDraftNotice] = useState(() => Boolean(restored));
+  const [draftSaved, setDraftSaved] = useState(() => Boolean(restored));
+  const [storageBlocked, setStorageBlocked] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [showPredictions, setShowPredictions] = useState(true);
+
+  const keyRef = useRef(storeKey);
+  const lastSaved = useRef(
+    JSON.stringify([restored?.answers || {}, restored?.predictions || {}, restored?.confidences || {}])
+  );
 
   const exam = data?.exam;
   const questions = data?.questions || [];
@@ -38,6 +56,54 @@ export default function SubmitAnswers() {
     () => (questions.length ? Math.round((answeredCount / questions.length) * 100) : 0),
     [answeredCount, questions.length]
   );
+
+  // Moving between two exams' sheets without unmounting: the first render's
+  // lazy initialisers have already run, so this is the only place left to
+  // swap drafts.
+  useEffect(() => {
+    if (keyRef.current === storeKey) return;
+    keyRef.current = storeKey;
+    const draft = readDraft(storeKey);
+    lastSaved.current = JSON.stringify([
+      draft?.answers || {},
+      draft?.predictions || {},
+      draft?.confidences || {}
+    ]);
+    setAnswers(draft?.answers || {});
+    setPredictions(draft?.predictions || {});
+    setConfidences(draft?.confidences || {});
+    setShowDraftNotice(Boolean(draft));
+    setDraftSaved(Boolean(draft));
+  }, [storeKey]);
+
+  // Save on a short delay: a short-answer field would otherwise write on every
+  // keystroke, and the whole sheet is serialised each time.
+  useEffect(() => {
+    if (keyRef.current !== storeKey) return undefined;
+    const snapshot = JSON.stringify([answers, predictions, confidences]);
+    if (snapshot === lastSaved.current) return undefined;
+    const timer = setTimeout(() => {
+      lastSaved.current = snapshot;
+      if (!hasContent({ answers, predictions, confidences })) {
+        clearDraft(storeKey);
+        setDraftSaved(false);
+        return;
+      }
+      if (writeDraft(storeKey, { answers, predictions, confidences })) {
+        setDraftSaved(true);
+        setStorageBlocked(false);
+      } else {
+        setDraftSaved(false);
+        setStorageBlocked(true);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [storeKey, answers, predictions, confidences]);
+
+  // A submitted sheet has no draft to keep, on this device or any other.
+  useEffect(() => {
+    if (data?.hasSubmitted) clearDraft(storeKey);
+  }, [data?.hasSubmitted, storeKey]);
 
   if (loading) return <Spinner label="Loading the paper…" />;
   if (error) return <Page><ErrorNote error={error} /></Page>;
@@ -82,6 +148,68 @@ export default function SubmitAnswers() {
     );
   }
 
+  const discardDraft = () => {
+    clearDraft(storeKey);
+    lastSaved.current = JSON.stringify([{}, {}, {}]);
+    setAnswers({});
+    setPredictions({});
+    setConfidences({});
+    setShowDraftNotice(false);
+    setDraftSaved(false);
+  };
+
+  const focusCard = (number) => {
+    const card = document.getElementById(`q-${number}`);
+    if (!card) return;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+
+  // Fifty questions is a lot of pointing. With a card focused, the option
+  // keys answer it and the arrows walk the paper, so a whole sheet can be
+  // filled without leaving the keyboard.
+  const handleCardKey = (event, question, options) => {
+    // A short-answer box and the confidence slider own their own keys.
+    const tag = event.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+    const index = questions.findIndex((q) => q.number === question.number);
+    const step = (delta) => {
+      const target = questions[index + delta];
+      if (!target) return;
+      event.preventDefault();
+      focusCard(target.number);
+    };
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'j') return step(1);
+    if (event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.key === 'k') return step(-1);
+    if (question.type === 'SHORT') return;
+
+    if (event.key === '0' || event.key === 'Backspace' || event.key === 'Delete') {
+      event.preventDefault();
+      setAnswers((current) => {
+        const next = { ...current };
+        delete next[question.number];
+        return next;
+      });
+      return;
+    }
+
+    // Either the option's position (1-9) or the option's own label (A-D).
+    const byPosition = /^[1-9]$/.test(event.key) ? options[Number(event.key) - 1] : null;
+    const byLabel = options.find((option) => String(option).toLowerCase() === event.key.toLowerCase());
+    const picked = byPosition || byLabel;
+    if (!picked) return;
+
+    event.preventDefault();
+    const clearing = answers[question.number] === picked;
+    setAnswers((current) => ({ ...current, [question.number]: clearing ? '' : picked }));
+    // Answering moves you on — that is the point of doing this from the
+    // keyboard. Taking an answer back leaves you where you are.
+    if (!clearing) step(1);
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     setSubmitError(null);
@@ -101,6 +229,7 @@ export default function SubmitAnswers() {
         return;
       }
       await api.submit(examId, payload);
+      clearDraft(storeKey);
       navigate(`/exams/${examId}/results`, { replace: true, state: { justSubmitted: true, answered: payload.length } });
     } catch (caught) {
       setSubmitError(caught);
@@ -144,6 +273,30 @@ export default function SubmitAnswers() {
         </div>
       </div>
 
+      {showDraftNotice && (
+        <div className="notice ok mt-2">
+          <strong>Picked up where you left off.</strong> This sheet was saved in this
+          browser {savedAgo(restoredAt)} and has not been submitted — nobody else can see
+          it, and it is not counted until you submit.
+          <div className="row mt-1">
+            <button type="button" className="small" onClick={() => setShowDraftNotice(false)}>
+              Got it
+            </button>
+            <button type="button" className="small subtle" onClick={discardDraft}>
+              Start over
+            </button>
+          </div>
+        </div>
+      )}
+
+      {storageBlocked && (
+        <div className="notice warn mt-2">
+          <strong>This browser will not let the page save your draft.</strong> A private
+          window, or blocked site data, does that. Your answers are safe in this tab — but
+          a reload would lose them, so submit before you close it.
+        </div>
+      )}
+
       {exam.collectPredictions && (
         <div className="notice mt-2">
           <strong>This exam also asks what you think most people picked.</strong> That
@@ -184,6 +337,11 @@ export default function SubmitAnswers() {
               );
             })}
           </div>
+          <p className="tiny muted mt-1 kbd-hint">
+            Keyboard: click a question, then <kbd>1</kbd>–<kbd>4</kbd> or the option's own
+            letter to answer, <kbd>↓</kbd> <kbd>↑</kbd> to move between questions,{' '}
+            <kbd>0</kbd> to clear one.
+          </p>
         </section>
 
         <motion.div
@@ -201,6 +359,9 @@ export default function SubmitAnswers() {
                 id={`q-${question.number}`}
                 className={`qcard${answered ? ' answered' : ''}`}
                 variants={staggerItem}
+                tabIndex={0}
+                onKeyDown={(event) => handleCardKey(event, question, options)}
+                aria-label={`Question ${question.number}`}
               >
                 <div className="qcard-head">
                   <span className="qnum">Q{question.number}</span>
@@ -313,6 +474,9 @@ export default function SubmitAnswers() {
             answered <span className="muted small">({progress}%)</span>
             {exam.collectPredictions && (
               <span className="muted small"> · {predictedCount} predictions</span>
+            )}
+            {draftSaved && (
+              <div className="tiny muted">Saved in this browser — safe to close the tab</div>
             )}
           </div>
           <div className="spacer" />

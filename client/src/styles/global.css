@@ -4454,3 +4454,307 @@ th.num {
     font-size: 0.92rem;
   }
 }
+
+
+/* ================================================================ *
+ * List toolbar: search, status chips, sort
+ * ================================================================ */
+
+.list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--glass-soft);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: var(--blur);
+}
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--glass-border);
+}
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  /* The field is the chrome; the input inside it should not draw a second one. */
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 9px 0;
+}
+.search-field input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.search-field:focus-within {
+  border-color: color-mix(in srgb, var(--brand) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent);
+}
+/* Chrome draws its own clear button, which collides with the one beside it. */
+.search-field input[type='search']::-webkit-search-cancel-button {
+  display: none;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip:is(button, .btn) {
+  min-height: 32px;
+  padding: 5px 11px;
+  gap: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border-color: transparent;
+  box-shadow: none;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+.chip.active:is(button, .btn) {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--brand) 48%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 22%, transparent), color-mix(in srgb, var(--brand) 7%, transparent));
+}
+.chip:disabled {
+  opacity: 0.35;
+}
+.chip-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+.chip.active .chip-count {
+  background: color-mix(in srgb, var(--brand) 30%, transparent);
+  color: var(--text);
+}
+
+.sort-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.sort-field select {
+  min-height: 34px;
+  padding: 5px 30px 5px 10px;
+  font-size: 0.84rem;
+}
+.list-count {
+  margin: -6px 0 12px;
+}
+
+/* ---- Export controls on a page head ---- */
+.head-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+.export-row {
+  gap: 8px;
+}
+
+/* ---- Keyboard affordances on the answer sheet ---- */
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--glass-border-strong);
+  border-bottom-width: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.82em;
+  line-height: 1.5;
+  text-align: center;
+}
+.kbd-hint {
+  line-height: 2;
+}
+/* The card takes focus so the option keys have something to act on. Without a
+   ring you cannot tell which question those keys would answer. */
+.qcard:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--brand) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent), 0 0 28px color-mix(in srgb, var(--brand) 16%, transparent);
+}
+
+@media (max-width: 640px) {
+  .list-toolbar {
+    gap: 8px;
+    padding: 9px 10px;
+  }
+  .sort-field {
+    margin-left: 0;
+    width: 100%;
+  }
+  .sort-field select {
+    flex: 1;
+  }
+  .chip-row {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .chip-row::-webkit-scrollbar {
+    display: none;
+  }
+  .chip:is(button, .btn) {
+    flex: none;
+  }
+  .head-tools {
+    align-items: stretch;
+    width: 100%;
+  }
+  .export-row {
+    flex-wrap: wrap;
+  }
+}
+
+/* ================================================================ *
+ * Print
+ *
+ * "Save as PDF" is the browser's own job, and it does it well, so the
+ * export button is a print call rather than three hundred kilobytes
+ * of PDF library. What is left is telling the printer that this is a
+ * document: no navigation, no glass, no glow, ink on white paper.
+ * ================================================================ */
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+  /* Dark-on-light throughout, by stripping every background rather than
+     listing the components that have one — a whitelist missed a card each
+     time the page grew, and a dark panel with dark text on it prints as a
+     black rectangle. Gradient-filled headings set a transparent fill colour,
+     which prints as nothing at all, so that is overridden too. */
+  *,
+  *::before,
+  *::after {
+    color: #111 !important;
+    -webkit-text-fill-color: #111 !important;
+    background: transparent !important;
+    background-image: none !important;
+    text-shadow: none !important;
+    box-shadow: none !important;
+    filter: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  /* SVG draws with fill, not color, so the gauge numeral needs saying twice. */
+  svg text {
+    fill: #111 !important;
+  }
+
+  /* Anything whose whole job is to be clicked, or to set the screen's mood. */
+  .topbar,
+  .site-footer,
+  .scroll-progress,
+  .to-top,
+  .exam-tabs,
+  .no-print,
+  .nav,
+  .toast,
+  .confetti,
+  .outcome-grid,
+  .outcome-legend,
+  .disclosure,
+  .head-tools,
+  .cta-band,
+  .sticky-actions,
+  .backdrop,
+  canvas,
+  button,
+  select,
+  .btn {
+    display: none !important;
+  }
+
+  .page {
+    max-width: none;
+    padding: 0;
+  }
+  .card,
+  .glass,
+  .qcard,
+  .stat-tile,
+  .page-head,
+  .score-hero,
+  .feature-card,
+  .notice {
+    border: 1px solid #ccc !important;
+    backdrop-filter: none !important;
+    break-inside: avoid;
+  }
+  .bleed,
+  .page[class*='p-']::before {
+    border: 0 !important;
+  }
+
+  /* The chip grid is hidden above, which leaves its card as a heading that
+     says "Tap a question" over nothing. The table below carries all of it. */
+  .card:has(.outcome-grid) {
+    display: none !important;
+  }
+
+  .print-only {
+    display: table !important;
+    width: 100%;
+    margin-top: 14px;
+    border-collapse: collapse;
+    font-size: 11pt;
+  }
+  .print-only caption {
+    margin-bottom: 8px;
+    text-align: left;
+    font-weight: 600;
+  }
+  .print-only th,
+  .print-only td {
+    padding: 4px 8px;
+    border: 1px solid #bbb;
+    text-align: left;
+  }
+  .print-only th {
+    /* Backgrounds are stripped above, so the header band is drawn back in. */
+    background: #eee !important;
+    font-weight: 700;
+  }
+  .print-only .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .print-only thead {
+    /* Fifty questions is more than one page; the header repeats on each. */
+    display: table-header-group;
+  }
+  .print-only tr {
+    break-inside: avoid;
+  }
+
+  @page {
+    margin: 14mm;
+  }
+}
