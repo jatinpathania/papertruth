@@ -4758,3 +4758,157 @@ kbd {
     margin: 14mm;
   }
 }
+
+
+/* ================================================================ *
+ * Phone: stop the things that never stop
+ *
+ * A desktop can afford scenery that moves forever — a drifting
+ * backdrop, two giant floating orbs, a gradient crawling across a
+ * heading. None of it waits for the user to do anything, so on a
+ * phone the GPU re-composites those layers every frame of every
+ * second the page is open, and the scrolling the user actually
+ * asked for queues behind it. Measured on a throttled 390px device,
+ * roughly 45% of the main thread during a scroll went to style and
+ * paint with almost no script running.
+ *
+ * What stops here is decoration. What keeps moving is anything that
+ * reports state — the spinner still spins and the live dot still
+ * pulses, because those are saying something.
+ * ================================================================ */
+
+@media (max-width: 760px) {
+  /* A full-screen image being scaled forever. Held at the midpoint of the
+     drift it used to make, so the framing is the one it mostly had. */
+  .backdrop-image {
+    animation: none;
+    transform: scale(1.06) translate3d(-0.8%, -0.6%, 0);
+    will-change: auto;
+  }
+  .backdrop-parallax {
+    will-change: auto;
+  }
+  /* Two 48vmax radial gradients, drifting and scaling on a loop. Dropping
+     will-change matters as much as dropping the animation: without it they
+     stop being permanently promoted layers. */
+  .backdrop-orb {
+    animation: none;
+    will-change: auto;
+  }
+  .backdrop-orb.one {
+    transform: translate3d(-3vmax, 2vmax, 0) scale(1.06);
+  }
+  .backdrop-orb.two {
+    transform: translate3d(3vmax, -2vmax, 0) scale(1.06);
+  }
+  /* The cursor glow is a 720px layer that only a mouse can ever move. */
+  .backdrop-cursor {
+    display: none;
+  }
+
+  /* Gradient-clipped text repainting its own fill nine seconds a cycle. */
+  .grad {
+    animation: none;
+    background-position: 50% 50%;
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--brand) 22%, transparent));
+  }
+
+  /* Decorative loops on things that are simply always on screen. */
+  .brand-mark::after,
+  .avatar::before,
+  .progress-fill::after,
+  .hero-banner::before,
+  .hero-xl::after,
+  .scroll-cue span:last-child::after {
+    animation: none;
+  }
+  .brand-mark::after {
+    opacity: 0.4;
+    transform: scale(1);
+  }
+
+  /* Repainted on every scroll frame, for a glow nobody is looking at. */
+  .scroll-progress {
+    box-shadow: none;
+  }
+}
+
+
+/* ================================================================ *
+ * Phone type
+ *
+ * The scale is built on clamp(), and on a 390px screen almost every
+ * display size lands on its floor — floors that were chosen so a
+ * laptop window never looked thin. Measured on the page rather than
+ * read off the expressions, that put the landing headline at 42px,
+ * the sign-in pitch at 40px, and the About lede at 31px, so a
+ * heading and its first sentence could fill the screen before any
+ * of the page arrived.
+ *
+ * Retuning the tokens moves most of it at once, because the ledes,
+ * section leads and figures all draw from them. The handful of
+ * hardcoded clamps are named underneath. Body copy is left alone:
+ * the complaint is that headings shout, not that paragraphs are
+ * unreadable, and 15-16px is already the floor for comfort.
+ * ================================================================ */
+
+@media (max-width: 640px) {
+  :root {
+    --t-lg: 1rem;
+    --t-xl: 1.06rem;
+    --t-2xl: 1.3rem;
+    --t-3xl: 1.55rem;
+    --t-4xl: 1.95rem;
+    --t-5xl: 2.3rem;
+  }
+
+  /* Display sizes that set their own clamp rather than taking a token. */
+  .landing-title {
+    font-size: 2rem;
+    margin-bottom: 14px;
+  }
+  .landing-wordmark {
+    font-size: 1.35rem;
+    margin-bottom: 10px;
+  }
+  .landing-lede {
+    margin-bottom: 20px;
+  }
+  .page-head h1 {
+    font-size: 1.5rem;
+  }
+  .section-head h2 {
+    font-size: 1.4rem;
+  }
+  .about-hero h1 {
+    font-size: 1.7rem;
+  }
+  .hero-title,
+  .hero-xl h1,
+  .hero-banner h1 {
+    font-size: 1.85rem;
+  }
+  .auth-card h1 {
+    font-size: 1.45rem;
+  }
+  /* On the auth pages the pitch is the scenery and the form is the errand, so
+     the pitch gives up more than the hero on a page people came to read. */
+  .auth-pitch .hero-title {
+    font-size: 1.6rem;
+  }
+
+  /* Sign-in and register: the pitch above the form is scenery, and it was
+     pushing the thing people came for below the fold. */
+  .auth-shell {
+    padding: 20px 14px 26px;
+    gap: 20px;
+  }
+  .auth-card {
+    padding: 20px 16px;
+  }
+  .auth-pitch .lede,
+  .auth-pitch p {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+}

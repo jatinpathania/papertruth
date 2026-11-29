@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useMediaQuery, WIDE_ENOUGH_FOR_SCENE } from '../lib/device.js';
 import { Page, Reveal, Section, Bleed, Headline, FigureStrip, PullQuote } from '../components/ui.jsx';
 
 const Scene3D = lazy(() => import('../components/Scene3D.jsx'));
@@ -49,6 +50,11 @@ export default function Landing() {
   const { user } = useAuth();
   const primaryTo = user ? '/exams' : '/register';
   const primaryLabel = user ? 'View exams' : 'Get started';
+  // CSS hides the scene on a narrow screen, which stops it being seen but not
+  // from being built. Ask the same question here so the phone never fetches
+  // three.js, never opens a WebGL context, and never runs a frame loop for a
+  // thing that is display:none.
+  const showScene = useMediaQuery(WIDE_ENOUGH_FOR_SCENE);
 
   return (
     <Page className="p-landing landing">
@@ -73,11 +79,13 @@ export default function Landing() {
           </div>
         </div>
 
-        <div className="landing-hero-art" aria-hidden="true">
-          <Suspense fallback={null}>
-            <Scene3D layout="right" />
-          </Suspense>
-        </div>
+        {showScene && (
+          <div className="landing-hero-art" aria-hidden="true">
+            <Suspense fallback={null}>
+              <Scene3D layout="right" />
+            </Suspense>
+          </div>
+        )}
       </section>
 
       <Reveal variant="rise">

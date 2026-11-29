@@ -8,7 +8,8 @@ import {
   useTransform
 } from 'framer-motion';
 import { METHOD_LABELS, METHOD_COLORS } from './charts/palette.js';
-import { fadeUp, popIn, REVEAL } from './motion.js';
+import { PHONE, useMediaQuery } from '../lib/device.js';
+import { fadeUp, popIn, REVEAL, REVEAL_LITE } from './motion.js';
 
 export function Page({ children, className = '' }) {
   return (
@@ -20,7 +21,11 @@ export function Page({ children, className = '' }) {
 
 export function Reveal({ children, className = '', delay = 0, variant = 'rise', ...rest }) {
   const reduce = useReducedMotion();
-  const spec = REVEAL[variant] || REVEAL.rise;
+  // A phone gets a fade whatever the page asked for. The variants differ in
+  // how they move, and moving is the part a phone cannot afford twenty times
+  // over while the finger is still on the glass.
+  const lite = useMediaQuery(PHONE);
+  const spec = lite ? REVEAL_LITE : REVEAL[variant] || REVEAL.rise;
   if (reduce) return <div className={className} {...rest}>{children}</div>;
   return (
     <motion.div
@@ -81,6 +86,12 @@ export function Tilt({ as: Tag = 'div', className = '', max, lift, children, sty
 
 export function Headline({ lines, className = '', as = 'h1', delay = 0 }) {
   const Tag = motion[as] || motion.h1;
+  // Every word is its own animated element with its own delay. On a desktop
+  // that reads as the headline assembling itself; on a phone it is a dozen
+  // layers staggered across half a second, on the first screen, while the
+  // page is still settling. There, the whole headline arrives at once.
+  const lite = useMediaQuery(PHONE);
+  const step = lite ? 0 : 0.045;
   let index = 0;
   const label = lines.map((line) => (typeof line === 'string' ? line : line.text)).join(' ');
   return (
@@ -96,11 +107,15 @@ export function Headline({ lines, className = '', as = 'h1', delay = 0 }) {
                   key={wordIndex}
                   className={`headline-word${part.grad ? ' grad' : ''}`}
                   variants={{
-                    initial: { opacity: 0, y: '0.45em' },
+                    initial: lite ? { opacity: 0 } : { opacity: 0, y: '0.45em' },
                     animate: {
                       opacity: 1,
                       y: 0,
-                      transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1], delay: delay + i * 0.045 }
+                      transition: {
+                        duration: lite ? 0.3 : 0.5,
+                        ease: [0.16, 1, 0.3, 1],
+                        delay: delay + i * step
+                      }
                     }
                   }}
                 >

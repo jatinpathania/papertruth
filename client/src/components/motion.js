@@ -30,6 +30,15 @@ export const EASE_OUT = EASE;
 // A vocabulary of scroll-reveal motions. Sections pick one by name so that two
 // blocks on the same page never enter the same way. All of them stay on opacity
 // plus a 2D transform — the earlier 3D rotations layerised every revealed block.
+// What every reveal collapses to on a phone. Opacity alone: no transform, no
+// clip, nothing that needs its own layer, and short enough that it reads as
+// the content arriving rather than as an animation to sit through.
+export const REVEAL_LITE = {
+  from: { opacity: 0 },
+  to: { opacity: 1 },
+  transition: { duration: 0.24, ease: 'linear' }
+};
+
 export const REVEAL = {
   rise: {
     from: { opacity: 0, y: 28 },
