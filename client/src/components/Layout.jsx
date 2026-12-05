@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { motion, useMotionValueEvent, useScroll } from 'framer-motion';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -31,6 +31,16 @@ function initials(name = '') {
   return ((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
 }
 
+// The avatar, or the initials the account had before there was one. Eager,
+// because it sits in the first thing painted and the URL arrives with the
+// token rather than after a round trip.
+function Face({ user }) {
+  if (user?.avatarUrl) {
+    return <img className="avatar-face" src={user.avatarUrl} alt="" width="64" height="64" decoding="async" />;
+  }
+  return <>{initials(user?.name)}</>;
+}
+
 const warm = (to) => ({ onMouseEnter: () => prefetch(to), onFocus: () => prefetch(to), onTouchStart: () => prefetch(to) });
 
 export default function Layout() {
@@ -41,6 +51,8 @@ export default function Layout() {
   const [scrolled, setScrolled] = useState(false);
   const [showTop, setShowTop] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const account = useRef(null);
 
   useMotionValueEvent(scrollY, 'change', (value) => {
     setScrolled(value > 16);
@@ -51,6 +63,28 @@ export default function Layout() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [location.pathname]);
+
+  // A menu that stays open after you have navigated away from it, or after you
+  // have clearly gone somewhere else on the page, is a menu in the way.
+  useEffect(() => {
+    setAccountOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!accountOpen) return undefined;
+    const onPointer = (event) => {
+      if (!account.current?.contains(event.target)) setAccountOpen(false);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') setAccountOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [accountOpen]);
 
   useEffect(() => {
     prefetchIdle(user ? ['/exams', '/results', '/about'] : ['/about', '/register']);
@@ -67,6 +101,7 @@ export default function Layout() {
   const signOut = () => {
     logout();
     setMenuOpen(false);
+    setAccountOpen(false);
     navigate('/', { replace: true });
   };
 
@@ -93,17 +128,51 @@ export default function Layout() {
 
         <div className="topbar-end">
           {user ? (
-            <div className="user-chip">
-              <span className="avatar" aria-hidden="true">
-                {initials(user.name)}
-              </span>
-              <span className="user-meta">
-                <span className="user-name">{user.name}</span>
-                <span className="user-role">{isAdmin ? 'Exam cell' : 'Student'}</span>
-              </span>
-              <button type="button" className="small subtle" onClick={signOut}>
-                Sign out
+            <div className="account" ref={account}>
+              <button
+                type="button"
+                className={`user-chip${accountOpen ? ' open' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={accountOpen}
+                onClick={() => setAccountOpen((open) => !open)}
+              >
+                <span className="avatar" aria-hidden="true">
+                  <Face user={user} />
+                </span>
+                <span className="user-meta">
+                  <span className="user-name">{user.name}</span>
+                  <span className="user-role">{isAdmin ? 'Exam cell' : 'Student'}</span>
+                </span>
+                <span className="chip-caret" aria-hidden="true">▾</span>
               </button>
+
+              {accountOpen && (
+                <div className="account-menu" role="menu" aria-label="Your account">
+                  <div className="account-head">
+                    <span className="avatar" aria-hidden="true">
+                      <Face user={user} />
+                    </span>
+                    <span className="account-who">
+                      <strong>{user.name}</strong>
+                      <span className="tiny muted">{user.username ? `@${user.username}` : user.email}</span>
+                    </span>
+                  </div>
+                  <NavLink to="/profile" role="menuitem" onClick={() => setAccountOpen(false)}>
+                    Profile
+                  </NavLink>
+                  <NavLink to="/results" role="menuitem" onClick={() => setAccountOpen(false)}>
+                    Your results
+                  </NavLink>
+                  {isAdmin && (
+                    <NavLink to="/admin" end role="menuitem" onClick={() => setAccountOpen(false)}>
+                      Exam cell
+                    </NavLink>
+                  )}
+                  <button type="button" className="link-button no-ripple" role="menuitem" onClick={signOut}>
+                    Sign out
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="auth-actions">

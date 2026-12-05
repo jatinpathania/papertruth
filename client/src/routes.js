@@ -7,6 +7,7 @@ const defs = {
   forgotPassword: () => import('./pages/ForgotPassword.jsx'),
   resetPassword: () => import('./pages/ResetPassword.jsx'),
   about: () => import('./pages/About.jsx'),
+  profile: () => import('./pages/Profile.jsx'),
   results: () => import('./pages/Results.jsx'),
   examList: () => import('./pages/ExamList.jsx'),
   submitAnswers: () => import('./pages/SubmitAnswers.jsx'),
@@ -25,6 +26,7 @@ export const Register = lazy(defs.register);
 export const ForgotPassword = lazy(defs.forgotPassword);
 export const ResetPassword = lazy(defs.resetPassword);
 export const About = lazy(defs.about);
+export const Profile = lazy(defs.profile);
 export const Results = lazy(defs.results);
 export const ExamList = lazy(defs.examList);
 export const SubmitAnswers = lazy(defs.submitAnswers);
@@ -43,6 +45,7 @@ const byPath = [
   [/^\/forgot-password/, defs.forgotPassword],
   [/^\/reset-password/, defs.resetPassword],
   [/^\/about/, defs.about],
+  [/^\/profile/, defs.profile],
   [/^\/results/, defs.results],
   [/^\/exams\/[^/]+\/submit/, defs.submitAnswers],
   [/^\/exams\/[^/]+\/results/, defs.myResults],

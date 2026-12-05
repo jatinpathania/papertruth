@@ -1,12 +1,28 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import express from 'express';
-import { User, ROLES } from '../models/User.js';
+import { User, ROLES, checkUsername } from '../models/User.js';
 import { EmailVerification } from '../models/EmailVerification.js';
 import { PasswordReset, hashToken } from '../models/PasswordReset.js';
 import { issueToken, requireAuth } from '../middleware/auth.js';
 import { asyncRoute, badRequest, conflict, HttpError } from '../middleware/errors.js';
 import { sendVerificationCode, sendPasswordResetCode } from '../services/mailer.js';
+import {
+  avatarUploadTicket,
+  avatarUrl as buildAvatarUrl,
+  cloudinaryConfigured,
+  destroyAvatar
+} from '../services/cloudinary.js';
+import {
+  MAX_FAILURES,
+  WINDOW_MS,
+  isLocked,
+  lockMessage,
+  registerFailure,
+  runHasExpired,
+  secondsUntilUnlock,
+  warningMessage
+} from '../services/loginLockout.js';
 
 const router = express.Router();
 
@@ -337,12 +353,22 @@ router.post(
     }
 
     user.password = `${password}`;
+    user.clearLoginFailures();
     await user.save();
+    await User.updateOne({ _id: user._id }, { $unset: { loginFailures: '' } });
     await record.deleteOne();
 
     res.json({ token: issueToken(user), user: user.toPublic() });
   })
 );
+
+// Turning a lock-out into a response: 429 with Retry-After, which is what a
+// client, a proxy or a script already knows how to read.
+function lockedResponse(res, tally, now) {
+  const seconds = secondsUntilUnlock(tally, now);
+  res.set('Retry-After', `${seconds}`);
+  return new HttpError(429, lockMessage(seconds), { lockedOut: true, retryAfterSeconds: seconds });
+}
 
 router.post(
   '/login',
@@ -350,12 +376,67 @@ router.post(
     const { email, password } = req.body || {};
     if (!email || !password) throw badRequest('Email and password are required');
 
-    const user = await User.findOne({ email: normalise(email) });
+    // loginFailures is select:false, so it has to be asked for by name.
+    const user = await User.findOne({ email: normalise(email) }).select('+loginFailures');
     const invalid = new HttpError(401, 'Incorrect email or password');
-    if (!user) throw invalid;
-    if (!(await user.verifyPassword(`${password}`))) throw invalid;
 
-    res.json({ token: issueToken(user), user: user.toPublic() });
+    // No such account: the same answer as a wrong password, and no tally kept.
+    // Counting failures against addresses that do not exist would hand anyone
+    // a way to ask which ones do.
+    if (!user) throw invalid;
+
+    const now = Date.now();
+
+    // Checked before the password is, so a locked account costs a lookup
+    // rather than a bcrypt comparison — otherwise the lock-out would still
+    // leave the expensive half of the work available to whoever is guessing.
+    if (isLocked(user.loginFailures, now)) throw lockedResponse(res, user.loginFailures, now);
+
+    if (await user.verifyPassword(`${password}`)) {
+      if (user.loginFailures?.count) {
+        await User.updateOne({ _id: user._id }, { $unset: { loginFailures: '' } });
+      }
+      return res.json({ token: issueToken(user), user: user.toPublic() });
+    }
+
+    // Everything below has to survive a burst of parallel guesses, so the
+    // count is incremented by the database rather than computed here and
+    // written back — read-modify-write would let a hundred simultaneous
+    // attempts all read zero and all store one.
+    if (runHasExpired(user.loginFailures, now)) {
+      // Guarded on the timestamp this request read: if another attempt has
+      // already moved it, this reset quietly does nothing. Several requests
+      // that did read the same stale value may all run it, which is harmless
+      // because it sets a value rather than adjusting one.
+      await User.updateOne(
+        { _id: user._id, 'loginFailures.lastAt': user.loginFailures?.lastAt ?? null },
+        { $set: { 'loginFailures.count': 0, 'loginFailures.lockedUntil': null } }
+      );
+    }
+
+    const bumped = await User.findOneAndUpdate(
+      { _id: user._id },
+      { $inc: { 'loginFailures.count': 1 }, $set: { 'loginFailures.lastAt': new Date(now) } },
+      { new: true, projection: { loginFailures: 1 } }
+    );
+
+    const count = bumped?.loginFailures?.count || 1;
+    const outcome = registerFailure({ count: count - 1, lastAt: new Date(now) }, now);
+
+    if (outcome.locked) {
+      const lockedUntil = new Date(outcome.lockedUntil);
+      await User.updateOne({ _id: user._id }, { $set: { 'loginFailures.lockedUntil': lockedUntil } });
+      throw lockedResponse(res, { lockedUntil }, now);
+    }
+
+    if (outcome.warn) {
+      throw new HttpError(401, warningMessage(outcome.remaining), {
+        remaining: outcome.remaining,
+        of: MAX_FAILURES
+      });
+    }
+
+    throw invalid;
   })
 );
 
@@ -364,6 +445,102 @@ router.get(
   requireAuth,
   asyncRoute(async (req, res) => {
     res.json({ user: req.user.toPublic() });
+  })
+);
+
+// A profile change rewrites what the header paints, so a fresh token goes back
+// with it — otherwise the chip would keep showing the old claims until the
+// current token ran out, which is two days.
+const withFreshToken = (res, user) =>
+  res.json({ user: user.toPublic(), token: issueToken(user) });
+
+// Choose a username. Once.
+router.patch(
+  '/profile',
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    const { username } = req.body || {};
+
+    if (req.user.username) {
+      // Not a 400: the request is well formed, it is the state that refuses.
+      throw conflict('Your username is already set and cannot be changed');
+    }
+
+    const problem = checkUsername(username);
+    if (problem) throw badRequest(problem);
+
+    req.user.username = `${username}`.trim().toLowerCase();
+    try {
+      await req.user.save();
+    } catch (error) {
+      // Two people can pass the availability check in the same moment; the
+      // unique index is what actually decides, so this is the real answer.
+      if (error?.code === 11000) throw conflict('That username is already taken');
+      throw error;
+    }
+
+    return withFreshToken(res, req.user);
+  })
+);
+
+// Is this handle free? Only a hint for the form — the index decides on save.
+router.get(
+  '/profile/username-available',
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    const wanted = `${req.query.username ?? ''}`.trim().toLowerCase();
+    const problem = checkUsername(wanted);
+    if (problem) return res.json({ username: wanted, available: false, reason: problem });
+    const taken = await User.exists({ username: wanted });
+    return res.json({
+      username: wanted,
+      available: !taken,
+      reason: taken ? 'That username is already taken' : null
+    });
+  })
+);
+
+// Step 1 of a picture change: a signed ticket for one upload, to one place.
+router.get(
+  '/avatar/ticket',
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    if (!cloudinaryConfigured) {
+      throw new HttpError(503, 'Profile pictures are not configured on this server');
+    }
+    res.json(avatarUploadTicket(req.user._id.toString()));
+  })
+);
+
+// Step 2: the browser reports that the upload landed. It reports a version
+// number and nothing else — the address is built here, from the user's own id,
+// so there is no URL for a client to choose.
+router.post(
+  '/avatar',
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    if (!cloudinaryConfigured) {
+      throw new HttpError(503, 'Profile pictures are not configured on this server');
+    }
+    const version = `${(req.body || {}).version ?? ''}`.trim();
+    if (!/^\d{1,20}$/.test(version)) throw badRequest('That upload did not complete — try again');
+
+    req.user.avatarUrl = buildAvatarUrl(req.user._id.toString(), version);
+    await req.user.save();
+    return withFreshToken(res, req.user);
+  })
+);
+
+router.delete(
+  '/avatar',
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    // Clear it here first: the picture is gone as far as the app is concerned
+    // even if Cloudinary cannot be reached to tidy up.
+    req.user.avatarUrl = null;
+    await req.user.save();
+    await destroyAvatar(req.user._id.toString());
+    return withFreshToken(res, req.user);
   })
 );
 

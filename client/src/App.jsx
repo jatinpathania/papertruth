@@ -20,6 +20,7 @@ import {
   Integrity,
   Monitor,
   MyResults,
+  Profile,
   Register,
   ResetPassword,
   Results,
@@ -75,6 +76,7 @@ export default function App() {
           element={<RequireAuth><DisputeDetail /></RequireAuth>}
         />
 
+        <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
         <Route path="/admin" element={<RequireAuth adminOnly><AdminHome /></RequireAuth>} />
         <Route path="/admin/exams/new" element={<RequireAuth adminOnly><CreateExam /></RequireAuth>} />
         <Route path="/admin/exams/:examId/monitor" element={<RequireAuth adminOnly><Monitor /></RequireAuth>} />

@@ -74,6 +74,16 @@ export function AuthProvider({ children }) {
     return me;
   }, []);
 
+  // Every profile change comes back with a fresh token, because the header is
+  // painted from the token's claims before /me has answered. Storing the user
+  // without storing the token would leave the chip showing the old name or the
+  // old picture until the token expired, which is two days away.
+  const applyProfile = useCallback(({ user: me, token }) => {
+    if (token) tokenStore.set(token);
+    if (me) setUser(me);
+    return me;
+  }, []);
+
   const logout = useCallback(() => {
     tokenStore.clear();
     setUser(null);
@@ -86,10 +96,11 @@ export function AuthProvider({ children }) {
       register,
       verifyRegistration,
       resetPassword,
+      applyProfile,
       logout,
       isAdmin: user?.role === 'ADMIN'
     }),
-    [user, login, register, verifyRegistration, resetPassword, logout]
+    [user, login, register, verifyRegistration, resetPassword, applyProfile, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

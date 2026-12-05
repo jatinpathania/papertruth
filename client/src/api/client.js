@@ -23,7 +23,14 @@ export function sessionFromToken(token = tokenStore.get()) {
     // An expired token is no session at all; showing the chip and then yanking
     // it away is the very flicker this exists to avoid.
     if (claims.exp && claims.exp * 1000 <= Date.now()) return null;
-    return { id: claims.sub, name: claims.name || '', role: claims.role };
+    return {
+      id: claims.sub,
+      name: claims.name || '',
+      username: claims.username || null,
+      avatarUrl: claims.avatar || null,
+      usernameLocked: Boolean(claims.username),
+      role: claims.role
+    };
   } catch {
     return null;
   }
@@ -89,6 +96,13 @@ export const api = {
   resendRegistrationCode: (payload) => request('/auth/register/resend', { method: 'POST', body: payload }),
   login: (payload) => request('/auth/login', { method: 'POST', body: payload }),
   me: () => request('/auth/me'),
+
+  setUsername: (username) => request('/auth/profile', { method: 'PATCH', body: { username } }),
+  usernameAvailable: (username, options) =>
+    request(`/auth/profile/username-available?username=${encodeURIComponent(username)}`, options),
+  avatarTicket: () => request('/auth/avatar/ticket'),
+  saveAvatar: (version) => request('/auth/avatar', { method: 'POST', body: { version } }),
+  removeAvatar: () => request('/auth/avatar', { method: 'DELETE' }),
 
   forgotPassword: (payload) => request('/auth/password/forgot', { method: 'POST', body: payload }),
   resendPasswordCode: (payload) => request('/auth/password/resend', { method: 'POST', body: payload }),

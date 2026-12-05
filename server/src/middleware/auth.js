@@ -4,8 +4,19 @@ import { ROLES, User } from '../models/User.js';
 import { HttpError } from './errors.js';
 
 export function issueToken(user) {
+  // The header paints from these claims before /me has answered, so whatever
+  // the chip shows belongs in here: a name that arrives late is a flicker, and
+  // a picture that arrives late is a visible pop. They are for drawing only —
+  // the signature cannot be checked in a browser, so every request still
+  // carries the token and the server decides what it may actually do.
   return jwt.sign(
-    { sub: user._id.toString(), role: user.role, name: user.name },
+    {
+      sub: user._id.toString(),
+      role: user.role,
+      name: user.name,
+      username: user.username || undefined,
+      avatar: user.avatarUrl || undefined
+    },
     env.jwtSecret,
     { expiresIn: env.jwtExpiresIn }
   );

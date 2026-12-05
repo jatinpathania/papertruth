@@ -21,11 +21,17 @@ export const env = {
   smtpUser: (process.env.SMTP_USER || '').trim(),
   // Google hands out app passwords in spaced groups of four; people paste them
   // as shown, and SMTP auth then fails for no visible reason.
-  smtpPass: (process.env.SMTP_PASS || '').replace(/\s+/g, '')
+  smtpPass: (process.env.SMTP_PASS || '').replace(/\s+/g, ''),
+  cloudinaryCloudName: (process.env.CLOUDINARY_CLOUD_NAME || '').trim(),
+  cloudinaryApiKey: (process.env.CLOUDINARY_API_KEY || '').trim(),
+  cloudinaryApiSecret: (process.env.CLOUDINARY_API_SECRET || '').trim()
 };
 
 export const isProduction = env.nodeEnv === 'production';
 export const geminiEnabled = env.geminiApiKey.length > 0;
+export const avatarsEnabled = Boolean(
+  env.cloudinaryCloudName && env.cloudinaryApiKey && env.cloudinaryApiSecret
+);
 
 export function resolveConfig({ logger = console } = {}) {
   if (!env.jwtSecret) {
@@ -41,7 +47,8 @@ export function resolveConfig({ logger = console } = {}) {
   logger.log(
     `[config] mode=${env.nodeEnv} port=${env.port} mongo=${redactUri(env.mongoUri)} ` +
       `gemini=${geminiEnabled ? 'enabled' : 'disabled (edit-distance grouping only)'} ` +
-      `mail=${env.smtpHost && env.smtpUser ? 'smtp' : 'console (dev only)'}`
+      `mail=${env.smtpHost && env.smtpUser ? 'smtp' : 'console (dev only)'} ` +
+      `avatars=${avatarsEnabled ? 'cloudinary' : 'disabled (no CLOUDINARY_* keys)'}`
   );
   return env;
 }
