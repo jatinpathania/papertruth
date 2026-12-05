@@ -14,7 +14,6 @@ export function issueToken(user) {
       sub: user._id.toString(),
       role: user.role,
       name: user.name,
-      username: user.username || undefined,
       avatar: user.avatarUrl || undefined
     },
     env.jwtSecret,

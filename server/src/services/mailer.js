@@ -59,6 +59,24 @@ const COPY = {
       `Enter it in the window you left open and you can choose a new password.\n` +
       `It expires in 10 minutes.\n\n` +
       `Didn't ask to reset it? Ignore this email — your current password still works and nothing has changed.\n`
+  },
+  name: {
+    subject: (code) => `${code} is your PaperTruth name change code`,
+    preheader: (code) =>
+      `${code} confirms the new name on your PaperTruth account. It expires in 10 minutes.`,
+    documentTitle: 'Your PaperTruth name change code',
+    kicker: 'Confirm your new name',
+    heading: 'Confirm the new name',
+    intro: (name) =>
+      `Hi ${name}, enter this code in the window you left open and the name on your account changes.`,
+    disclaimer:
+      "Didn't ask to change it? Ignore this email &#8212; your name stays as it is, and it may be worth changing your password.",
+    text: ({ name, code }) =>
+      `Hi ${name},\n\n` +
+      `Your PaperTruth name change code is ${code}\n\n` +
+      `Enter it in the window you left open and the name on your account changes.\n` +
+      `It expires in 10 minutes.\n\n` +
+      `Didn't ask to change it? Ignore this email — your name stays as it is, and it may be worth changing your password.\n`
   }
 };
 
@@ -186,5 +204,8 @@ export const sendVerificationCode = ({ to, name, code }) =>
 
 export const sendPasswordResetCode = ({ to, name, code }) =>
   sendCode({ to, name, code, kind: 'reset' });
+
+export const sendNameChangeCode = ({ to, name, code }) =>
+  sendCode({ to, name, code, kind: 'name' });
 
 export default sendVerificationCode;

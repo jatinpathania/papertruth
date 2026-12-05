@@ -5107,6 +5107,21 @@ kbd {
 .small.ok, .tiny.ok { color: var(--ok); }
 .tiny.danger { color: var(--danger); }
 
+/* The password card is the last thing on this page, and three bottom margins
+   stack underneath it: the section's 60px, the page's 48px of padding, and the
+   footer's own 8vw top margin. On a short page that is most of a screen of
+   nothing. Trim all three here rather than globally — a long page wants the
+   room, this one has nothing left to separate. */
+.p-profile {
+  padding-bottom: 8px;
+}
+.p-profile .section:last-child {
+  margin-bottom: 0;
+}
+main:has(.p-profile) + .site-footer {
+  margin-top: clamp(26px, 3vw, 40px);
+}
+
 @media (max-width: 760px) {
   .profile-grid { grid-template-columns: 1fr; }
   .account-menu {

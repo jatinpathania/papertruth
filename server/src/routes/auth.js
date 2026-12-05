@@ -1,12 +1,17 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import express from 'express';
-import { User, ROLES, checkUsername } from '../models/User.js';
+import { User, ROLES, checkDisplayName, tidyDisplayName } from '../models/User.js';
 import { EmailVerification } from '../models/EmailVerification.js';
+import { NameChange } from '../models/NameChange.js';
 import { PasswordReset, hashToken } from '../models/PasswordReset.js';
 import { issueToken, requireAuth } from '../middleware/auth.js';
 import { asyncRoute, badRequest, conflict, HttpError } from '../middleware/errors.js';
-import { sendVerificationCode, sendPasswordResetCode } from '../services/mailer.js';
+import {
+  sendVerificationCode,
+  sendPasswordResetCode,
+  sendNameChangeCode
+} from '../services/mailer.js';
 import {
   avatarUploadTicket,
   avatarUrl as buildAvatarUrl,
@@ -454,49 +459,149 @@ router.get(
 const withFreshToken = (res, user) =>
   res.json({ user: user.toPublic(), token: issueToken(user) });
 
-// Choose a username. Once.
-router.patch(
-  '/profile',
+// ---------------------------------------------------------------------------
+// Changing the display name.
+//
+// The name is what the header chip, the account menu and every result list
+// paint, so changing it is worth the proof a password change needs: a code to
+// the address on the account. Someone who finds a screen unlocked can change
+// what the screen says, but not what the mailbox says.
+//
+// Three differences from the password flow: the person is already signed in,
+// so there is no membership oracle to guard against and the real reason for a
+// refusal can be given; the new name is held here rather than sent again with
+// the code, so a code can only ever confirm the name it was mailed about; and
+// there is no second ticket, because the change is applied in the same request
+// that proves the code.
+// ---------------------------------------------------------------------------
+
+const namePayload = (record, devCode) => ({
+  pending: true,
+  name: record.name,
+  email: record.email,
+  expiresAt: record.expiresAt,
+  resendAfterSeconds: Math.ceil(RESEND_COOLDOWN_MS / 1000),
+  ...(devCode ? { devCode } : {})
+});
+
+// Step 1 — hold the new name and mail a code. The account is untouched.
+router.post(
+  '/profile/name',
   requireAuth,
   asyncRoute(async (req, res) => {
-    const { username } = req.body || {};
-
-    if (req.user.username) {
-      // Not a 400: the request is well formed, it is the state that refuses.
-      throw conflict('Your username is already set and cannot be changed');
-    }
-
-    const problem = checkUsername(username);
+    const wanted = tidyDisplayName((req.body || {}).name);
+    const problem = checkDisplayName(wanted);
     if (problem) throw badRequest(problem);
+    if (wanted === req.user.name) throw badRequest('That is already the name on your account');
 
-    req.user.username = `${username}`.trim().toLowerCase();
-    try {
-      await req.user.save();
-    } catch (error) {
-      // Two people can pass the availability check in the same moment; the
-      // unique index is what actually decides, so this is the real answer.
-      if (error?.code === 11000) throw conflict('That username is already taken');
-      throw error;
-    }
+    const code = newCode();
+    const record = await NameChange.findOneAndUpdate(
+      { userId: req.user._id },
+      {
+        userId: req.user._id,
+        email: req.user.email,
+        name: wanted,
+        codeHash: await bcrypt.hash(code, 10),
+        attempts: 0,
+        sendCount: 1,
+        lastSentAt: new Date(),
+        expiresAt: new Date(Date.now() + CODE_TTL_MS)
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
 
-    return withFreshToken(res, req.user);
+    // Addressed to the name they have now, not the one they are asking for:
+    // if this email is a surprise, it should read like one.
+    const { code: devCode } = await sendNameChangeCode({
+      to: req.user.email,
+      name: req.user.name,
+      code
+    });
+
+    res.status(202).json(namePayload(record, devCode));
   })
 );
 
-// Is this handle free? Only a hint for the form — the index decides on save.
-router.get(
-  '/profile/username-available',
+// Step 1 again, rate limited, for the same name already in flight.
+router.post(
+  '/profile/name/resend',
   requireAuth,
   asyncRoute(async (req, res) => {
-    const wanted = `${req.query.username ?? ''}`.trim().toLowerCase();
-    const problem = checkUsername(wanted);
-    if (problem) return res.json({ username: wanted, available: false, reason: problem });
-    const taken = await User.exists({ username: wanted });
-    return res.json({
-      username: wanted,
-      available: !taken,
-      reason: taken ? 'That username is already taken' : null
+    const record = await NameChange.findOne({ userId: req.user._id });
+    if (!record) throw new HttpError(410, 'That request has expired — start again');
+
+    const waited = Date.now() - record.lastSentAt.getTime();
+    if (waited < RESEND_COOLDOWN_MS) {
+      throw new HttpError(
+        429,
+        `Wait ${Math.ceil((RESEND_COOLDOWN_MS - waited) / 1000)}s before asking for another code`
+      );
+    }
+    if (record.sendCount >= MAX_SENDS) {
+      throw new HttpError(429, 'Too many codes requested — try again later');
+    }
+
+    const code = newCode();
+    record.codeHash = await bcrypt.hash(code, 10);
+    record.attempts = 0;
+    record.sendCount += 1;
+    record.lastSentAt = new Date();
+    record.expiresAt = new Date(Date.now() + CODE_TTL_MS);
+    await record.save();
+
+    const { code: devCode } = await sendNameChangeCode({
+      to: req.user.email,
+      name: req.user.name,
+      code
     });
+
+    res.status(202).json(namePayload(record, devCode));
+  })
+);
+
+// Step 2 — prove the code, and the name changes with it.
+router.post(
+  '/profile/name/verify',
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    const { code } = req.body || {};
+    if (!code) throw badRequest('Enter the code we emailed you');
+
+    const record = await NameChange.findOne({ userId: req.user._id });
+    const expired = new HttpError(410, 'That code has expired — start again');
+    if (!record || record.expiresAt.getTime() < Date.now()) throw expired;
+
+    if (record.attempts >= MAX_ATTEMPTS) {
+      await record.deleteOne();
+      throw new HttpError(429, 'Too many incorrect attempts — start again');
+    }
+
+    if (!(await record.verifyCode(code))) {
+      record.attempts += 1;
+      await record.save();
+      const left = MAX_ATTEMPTS - record.attempts;
+      throw new HttpError(
+        400,
+        left > 0
+          ? `That code is not right — ${left} attempt${left === 1 ? '' : 's'} left`
+          : 'Too many incorrect attempts — start again'
+      );
+    }
+
+    // Checked again on the way out: the row has been sitting in a collection
+    // for up to ten minutes, and the rules it passed on the way in are not
+    // what this request is relying on.
+    const problem = checkDisplayName(record.name);
+    if (problem) {
+      await record.deleteOne();
+      throw badRequest(problem);
+    }
+
+    req.user.name = record.name;
+    await req.user.save();
+    await record.deleteOne();
+
+    return withFreshToken(res, req.user);
   })
 );
 

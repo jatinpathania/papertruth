@@ -20,10 +20,6 @@ export default function Profile() {
         <div>
           <span className="section-kicker">Your account</span>
           <h1>Profile</h1>
-          <p className="lede">
-            Your picture and handle are what the rest of the class sees next to your
-            posts in a discussion. Your email and your answers stay private.
-          </p>
         </div>
       </header>
 
@@ -189,142 +185,113 @@ function AvatarCard({ user, applyProfile }) {
 /* --------------------------------------------------------------- identity */
 
 function IdentityCard({ user, applyProfile }) {
-  const locked = Boolean(user?.username);
-  const [wanted, setWanted] = useState('');
-  const [check, setCheck] = useState(null);
-  const [confirming, setConfirming] = useState(false);
+  const [wanted, setWanted] = useState(user?.name || '');
+  const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [note, setNote] = useState(null);
 
-  // Ask the server whether the handle is free, but only once the typing has
-  // paused, and never for something the rules already reject.
+  // Follow the account when the name actually changes, so a second change
+  // starts from what is on the account rather than from what was last typed.
   useEffect(() => {
-    if (locked || wanted.length < 3) {
-      setCheck(null);
-      return undefined;
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      api
-        .usernameAvailable(wanted, { signal: controller.signal })
-        .then(setCheck)
-        .catch((caught) => {
-          if (caught.name !== 'AbortError') setCheck(null);
-        });
-    }, 350);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [wanted, locked]);
+    setWanted(user?.name || '');
+  }, [user?.name]);
 
-  const save = async () => {
+  // The same tidying the server does, so the button agrees with it about
+  // whether anything has changed — two spaces are not a new name.
+  const tidy = wanted.replace(/\s+/g, ' ').trim();
+  const changed = tidy.length >= 2 && tidy !== (user?.name || '');
+
+  const start = async () => {
     setBusy(true);
     setError(null);
+    setNote(null);
     try {
-      applyProfile(await api.setUsername(wanted));
-      setConfirming(false);
+      setPending(await api.startNameChange(tidy));
     } catch (caught) {
       setError(caught);
-      setConfirming(false);
     } finally {
       setBusy(false);
     }
   };
 
+  const verify = useCallback(
+    async (code) => {
+      // The server already knows which name this code was mailed about, so
+      // only the six digits go back up.
+      applyProfile(await api.verifyNameChange(code));
+      setPending(null);
+      setNote('Name changed.');
+    },
+    [applyProfile]
+  );
+
+  const resend = useCallback(async () => {
+    const again = await api.resendNameCode();
+    setPending(again);
+    return again;
+  }, []);
+
   return (
-    <Card className="profile-card" title="Who you are" subtitle="One of these is yours to choose, once.">
+    <Card
+      className="profile-card"
+      title="Who you are"
+      subtitle="Your name is yours to change — your email is what proves it."
+    >
       <div className="field">
         <label htmlFor="profile-email">Email</label>
         <div className="input-wrap">
-          <span className="input-icon" aria-hidden="true">✉</span>
+          <span className="input-icon" aria-hidden="true">&#9993;</span>
           <input id="profile-email" type="email" value={user?.email || ''} readOnly disabled />
         </div>
         <p className="tiny muted mt-1 mb-0">
-          Your sign-in address, and where password codes go. It cannot be changed here.
+          Your sign-in address, and where codes go. It cannot be changed here.
         </p>
-      </div>
-
-      <div className="field">
-        <label htmlFor="profile-username">Username</label>
-        {locked ? (
-          <>
-            <div className="input-wrap">
-              <span className="input-icon" aria-hidden="true">@</span>
-              <input id="profile-username" value={user.username} readOnly disabled />
-            </div>
-            <p className="tiny muted mt-1 mb-0">
-              Set for good. People quote each other by handle in the discussion threads,
-              so a handle that moved would make yesterday's thread wrong.
-            </p>
-          </>
-        ) : (
-          <>
-            <div className="input-wrap">
-              <span className="input-icon" aria-hidden="true">@</span>
-              <input
-                id="profile-username"
-                value={wanted}
-                autoComplete="off"
-                spellCheck="false"
-                placeholder="nisha_r"
-                maxLength={20}
-                onChange={(event) => {
-                  setWanted(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''));
-                  setError(null);
-                  setConfirming(false);
-                }}
-              />
-            </div>
-            <p className="tiny muted mt-1 mb-0">
-              3–20 characters, starting with a letter. Letters, numbers and underscores.
-            </p>
-
-            {check && wanted === check.username && (
-              <p className={`tiny mt-1 mb-0 ${check.available ? 'ok' : 'danger'}`} aria-live="polite">
-                {check.available ? `@${check.username} is free` : check.reason}
-              </p>
-            )}
-
-            {confirming ? (
-              <div className="notice warn mt-2">
-                <strong>Use @{wanted} for good?</strong> This is the one field on the page
-                that cannot be changed afterwards.
-                <div className="row mt-1">
-                  <button type="button" className="small primary" onClick={save} disabled={busy}>
-                    {busy ? 'Saving…' : `Yes, I'm @${wanted}`}
-                  </button>
-                  <button type="button" className="small subtle" onClick={() => setConfirming(false)} disabled={busy}>
-                    Not yet
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="btn primary mt-2"
-                disabled={busy || !check?.available || wanted !== check?.username}
-                onClick={() => setConfirming(true)}
-              >
-                Claim this username
-              </button>
-            )}
-          </>
-        )}
       </div>
 
       <div className="field mb-0">
         <label htmlFor="profile-name">Display name</label>
         <div className="input-wrap">
-          <span className="input-icon" aria-hidden="true">🪪</span>
-          <input id="profile-name" value={user?.name || ''} readOnly disabled />
+          <span className="input-icon" aria-hidden="true">&#129510;</span>
+          <input
+            id="profile-name"
+            value={wanted}
+            autoComplete="name"
+            maxLength={60}
+            placeholder="Your name"
+            onChange={(event) => {
+              setWanted(event.target.value);
+              setError(null);
+              setNote(null);
+            }}
+          />
         </div>
         <p className="tiny muted mt-1 mb-0">
-          The name on your account, from when you registered.
+          This is what everyone else sees. We email you a six-digit code to confirm
+          the change, so a screen someone else found still cannot rename you.
         </p>
+
+        {changed && (
+          <button type="button" className="btn primary mt-2" onClick={start} disabled={busy}>
+            {busy ? 'Sending…' : 'Email me a code'}
+          </button>
+        )}
       </div>
 
       <ErrorNote error={error} />
+      {note && !error && <p className="small ok mt-2 mb-0">{note}</p>}
+
+      <OtpDialog
+        open={Boolean(pending)}
+        email={user?.email}
+        resendAfterSeconds={pending?.resendAfterSeconds}
+        devCode={pending?.devCode}
+        kicker="Confirm the change"
+        submitLabel="Change my name"
+        onVerify={verify}
+        onResend={resend}
+        onClose={() => setPending(null)}
+      />
     </Card>
   );
 }

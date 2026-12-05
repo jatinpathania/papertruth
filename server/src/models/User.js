@@ -3,28 +3,30 @@ import bcrypt from 'bcryptjs';
 
 export const ROLES = { STUDENT: 'STUDENT', ADMIN: 'ADMIN' };
 
-// Starts with a letter so a handle can never be read as a number or an id,
-// and stays short enough to sit beside a name in a thread.
-export const USERNAME_PATTERN = /^[a-z][a-z0-9_]{2,19}$/;
+// The display name is what the whole app paints next to a person: the header
+// chip, the account menu, a dispute thread. It can be changed, but only after
+// the owner proves they can read the mailbox on the account.
+export const DISPLAY_NAME_MIN = 2;
+export const DISPLAY_NAME_MAX = 60;
 
-// Names people cannot take, because the app or a future route already means
-// something by them.
-const RESERVED = new Set([
-  'admin', 'administrator', 'papertruth', 'root', 'system', 'support', 'help',
-  'me', 'you', 'null', 'undefined', 'anonymous', 'moderator', 'exam', 'exams',
-  'results', 'disputes', 'profile', 'settings', 'login', 'register', 'about'
-]);
+// Collapses runs of whitespace, because a name is one line and " Nisha   R "
+// and "Nisha R" are the same name typed with different care.
+export const tidyDisplayName = (raw) => `${raw ?? ''}`.replace(/\s+/g, ' ').trim();
 
-// Returns null when the handle is fine, or the reason it is not.
-export function checkUsername(raw) {
-  const value = `${raw ?? ''}`.trim().toLowerCase();
-  if (!value) return 'Pick a username';
-  if (value.length < 3) return 'Usernames are at least 3 characters';
-  if (value.length > 20) return 'Usernames are at most 20 characters';
-  if (!USERNAME_PATTERN.test(value)) {
-    return 'Start with a letter, then letters, numbers or underscores only';
+// Returns null when the name is fine, or the reason it is not.
+export function checkDisplayName(raw) {
+  const value = tidyDisplayName(raw);
+  if (!value) return 'Enter the name you want to show';
+  if (value.length < DISPLAY_NAME_MIN) return `Names are at least ${DISPLAY_NAME_MIN} characters`;
+  if (value.length > DISPLAY_NAME_MAX) return `Names are at most ${DISPLAY_NAME_MAX} characters`;
+  // Anything that would let a name draw outside its own line, carry invisible
+  // weight, or reorder the text printed after it. The bidi overrides and
+  // isolates are the reason for the last range: U+202E turns everything that
+  // follows backwards, which in a list of names is a defacement of the row
+  // below as much as of this one.
+  if (/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/.test(value)) {
+    return 'That name has characters that cannot be shown';
   }
-  if (RESERVED.has(value)) return 'That username is reserved';
   return null;
 }
 
@@ -40,20 +42,6 @@ const userSchema = new mongoose.Schema(
       match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Enter a valid email address']
     },
     passwordHash: { type: String, required: true },
-    // Chosen once, then fixed. People quote each other by handle in the
-    // dispute threads, so a handle that can change is a handle that makes
-    // yesterday's thread wrong. Sparse, because accounts made before this
-    // existed have none until their owner picks one.
-    username: {
-      type: String,
-      lowercase: true,
-      trim: true,
-      sparse: true,
-      unique: true,
-      minlength: 3,
-      maxlength: 20,
-      match: [USERNAME_PATTERN, 'Usernames start with a letter and use letters, numbers or _']
-    },
     // Built by the server from the user's own id and the uploaded version, so
     // it is never a URL the client chose. See services/cloudinary.js.
     avatarUrl: { type: String, default: null },
@@ -105,13 +93,9 @@ userSchema.methods.toPublic = function toPublic() {
   return {
     id: this._id.toString(),
     name: this.name,
-    username: this.username || null,
     email: this.email,
     avatarUrl: this.avatarUrl || null,
-    role: this.role,
-    // The page needs to know whether the field is spent, not to re-derive the
-    // rule from the value.
-    usernameLocked: Boolean(this.username)
+    role: this.role
   };
 };
 

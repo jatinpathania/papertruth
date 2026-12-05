@@ -26,9 +26,7 @@ export function sessionFromToken(token = tokenStore.get()) {
     return {
       id: claims.sub,
       name: claims.name || '',
-      username: claims.username || null,
       avatarUrl: claims.avatar || null,
-      usernameLocked: Boolean(claims.username),
       role: claims.role
     };
   } catch {
@@ -97,9 +95,9 @@ export const api = {
   login: (payload) => request('/auth/login', { method: 'POST', body: payload }),
   me: () => request('/auth/me'),
 
-  setUsername: (username) => request('/auth/profile', { method: 'PATCH', body: { username } }),
-  usernameAvailable: (username, options) =>
-    request(`/auth/profile/username-available?username=${encodeURIComponent(username)}`, options),
+  startNameChange: (name) => request('/auth/profile/name', { method: 'POST', body: { name } }),
+  resendNameCode: () => request('/auth/profile/name/resend', { method: 'POST', body: {} }),
+  verifyNameChange: (code) => request('/auth/profile/name/verify', { method: 'POST', body: { code } }),
   avatarTicket: () => request('/auth/avatar/ticket'),
   saveAvatar: (version) => request('/auth/avatar', { method: 'POST', body: { version } }),
   removeAvatar: () => request('/auth/avatar', { method: 'DELETE' }),

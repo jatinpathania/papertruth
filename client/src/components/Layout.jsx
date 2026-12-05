@@ -154,7 +154,7 @@ export default function Layout() {
                     </span>
                     <span className="account-who">
                       <strong>{user.name}</strong>
-                      <span className="tiny muted">{user.username ? `@${user.username}` : user.email}</span>
+                      <span className="tiny muted">{user.email}</span>
                     </span>
                   </div>
                   <NavLink to="/profile" role="menuitem" onClick={() => setAccountOpen(false)}>
